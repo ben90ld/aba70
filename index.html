@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Für Aba 🎁</title>
+<style>
+  html,body{margin:0;height:100%;background:linear-gradient(180deg,#0d4a35,#062a1c);color:#f6efdc;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  .box{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
+  .he{font-size:22px;color:#e9cf86}
+  .n70{font-size:110px;font-weight:800;line-height:1;color:#e2bb5d;font-family:Georgia,serif}
+  .msg{margin-top:18px;font-size:16px;opacity:.85}
+  .bar{width:220px;height:6px;border-radius:3px;background:rgba(255,255,255,.15);margin:18px auto 0;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:#e2bb5d;transition:width .2s}
+  form{margin-top:22px;display:none}
+  input{font-size:17px;padding:12px 14px;border-radius:12px;border:1px solid #e2bb5d;background:#0b3a2a;color:#fff;width:220px;text-align:center}
+  button{margin-top:12px;font-size:17px;padding:12px 26px;border-radius:999px;border:0;background:#e2bb5d;color:#2a1c05;font-weight:700}
+  .err{color:#ffb4a8;margin-top:10px;min-height:20px;font-size:14px}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="he">יום הולדת שמח</div>
+  <div class="n70">70</div>
+  <div class="msg" id="msg">Die Karte wird geöffnet …</div>
+  <div class="bar"><i id="bar"></i></div>
+  <form id="f"><input id="pw" type="password" placeholder="Schlüssel" autocomplete="off"><br><button>Öffnen</button><div class="err" id="err"></div></form>
+</div>
+<script>
+(async()=>{
+  const $=id=>document.getElementById(id);
+  const ITER=150000;
+  const PARTS={karte:2,musik:2};   // Dateien sind in Stücke geteilt, z. B. {karte:2, musik:2}
+  async function load(name, from, to){
+    const n=PARTS[name], parts=[];
+    for(let i=1;i<=n;i++){
+      const url=name+i+'.bin', r=await fetch(url,{cache:'no-store'}); if(!r.ok) throw new Error('Datei fehlt: '+url);
+      const total=+r.headers.get('content-length')||0, rd=r.body.getReader(); let got=0;
+      const a=from+(to-from)*(i-1)/n, b=from+(to-from)*i/n;
+      for(;;){ const {done,value}=await rd.read(); if(done) break; parts.push(value); got+=value.length;
+        if(total) $('bar').style.width=(a+(b-a)*got/total)+'%'; }
+    }
+    return new Uint8Array(await new Blob(parts).arrayBuffer());
+  }
+  async function decrypt(buf, pass){
+    const salt=buf.slice(0,16), iv=buf.slice(16,32), data=buf.slice(32);
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:ITER,hash:'SHA-256'},base,{name:'AES-CBC',length:256},false,['decrypt']);
+    return new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv},key,data));
+  }
+  async function open(pass){
+    $('f').style.display='none'; $('msg').textContent='Die Karte wird geöffnet …';
+    const k=await load('karte',0,50);
+    let html;
+    try{ html=new TextDecoder().decode(await decrypt(k,pass)); if(!html.startsWith('<!DOCTYPE')) throw 0; }
+    catch(e){ try{ localStorage.removeItem('aba70k'); }catch(_){} return ask('Der Schlüssel passt leider nicht.'); }
+    try{ localStorage.setItem('aba70k',pass); }catch(e){}
+    $('msg').textContent='Musik wird geladen …';
+    let audUrl='';
+    try{ const m=await load('musik',50,100); audUrl=URL.createObjectURL(new Blob([await decrypt(m,pass)],{type:'audio/mpeg'})); }catch(e){}
+    html=html.replace("<script>window.AUDIO_CHASSID='chassid.mp3';<\/script>","<script>window.AUDIO_CHASSID="+JSON.stringify(audUrl)+";<\/script>");
+    history.replaceState(null,'',location.pathname);   // Schlüssel aus der Adresszeile entfernen
+    document.open(); document.write(html); document.close();
+  }
+  function ask(err){ $('msg').textContent='Bitte den Schlüssel eingeben:'; $('f').style.display='block'; $('err').textContent=err||''; $('bar').style.width='0'; }
+  $('f').onsubmit=e=>{ e.preventDefault(); open($('pw').value.trim()); };
+  // Schlüssel aus dem Link; das Handy merkt ihn sich, damit ein Neuladen ohne Nachfrage klappt
+  const m=location.hash.match(/k=([^&]+)/);
+  let saved=''; try{ saved=localStorage.getItem('aba70k')||''; }catch(e){}
+  const pass=m?decodeURIComponent(m[1]):saved;
+  if(pass) open(pass); else ask();
+})();
+</script>
+</body>
+</html>
